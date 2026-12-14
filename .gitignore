@@ -10,3 +10,5 @@ venv/
 .vscode/
 .idea/
 .DS_Store
+qdrant_prod_db/
+qdrant_test_db/
