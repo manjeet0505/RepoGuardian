@@ -2,6 +2,13 @@
 from pydantic import BaseModel, Field, field_validator
 
 
+class IngestRequest(BaseModel):
+    service_name: str = Field(..., min_length=2)
+    file_path: str = Field(..., min_length=1)
+    content_type: Literal["python", "log"] = "python"
+    content: str = Field(..., min_length=10)
+
+    
 class IncidentRequest(BaseModel):
     service_name: str = Field(..., min_length=2, example="payment-worker")
     error_log: str = Field(..., min_length=10, example="psycopg2.OperationalError: connection pool exhausted")
