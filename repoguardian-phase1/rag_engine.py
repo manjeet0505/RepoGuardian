@@ -186,3 +186,7 @@ class RepoGuardianRAG:
             )
 
         return results
+
+    def close(self) -> None: 
+        """Explicitly release Qdrant local storage lock on shutdown."""
+        self.client.close()
