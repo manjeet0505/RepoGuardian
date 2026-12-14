@@ -69,9 +69,20 @@ class RepoGuardianRAG:
             field_schema="keyword",
         )
 
+    @staticmethod
+    def _build_point_id(chunk: dict[str, Any], index: int) -> str:
+        """Generate a deterministic UUIDv5 so re-ingesting identical chunks overwrites instead of duplicating."""
+        unique_key = (
+            f"{chunk.get('service_name', 'unknown')}:"
+            f"{chunk.get('file_path', 'unknown')}:"
+            f"{index}:"
+            f"{chunk['text'].strip()}"
+        )
+        return str(uuid.uuid5(uuid.NAMESPACE_DNS, unique_key))
+
     def ingest_chunks(self, chunks: list[dict[str, Any]]) -> int:
         """
-        Embed and upsert code/log chunks into Qdrant.
+        Embed and upsert code/log chunks into Qdrant using deterministic UUIDs.
         Each chunk dict expects: {"text": str, "service_name": str, "file_path": str, "chunk_type": str}
         """
         if not chunks:
@@ -86,7 +97,7 @@ class RepoGuardianRAG:
             sparse_vec = sparse_embeddings[idx]
             points.append(
                 PointStruct(
-                    id=str(uuid.uuid4()),
+                    id=self._build_point_id(chunk, idx),
                     vector={
                         "dense": dense_embeddings[idx].tolist(),
                         "sparse": SparseVector(
@@ -115,11 +126,12 @@ class RepoGuardianRAG:
         top_k: int = 3,
         service_filter: str | None = None,
         prefetch_limit: int = 20,
+        min_rerank_score: float = -3.0,
     ) -> list[dict[str, Any]]:
         """
-        Two-stage retrieval:
+        Two-stage retrieval with score thresholding:
         1. Hybrid Search (Dense + BM25 Sparse) via parallel Prefetch + Server-side RRF
-        2. Cross-Encoder Reranking to narrow candidates down to top_k
+        2. Cross-Encoder Reranking + cutoff to drop low-confidence noise
         """
         dense_query = next(self.dense_model.query_embed(query)).tolist()
         sparse_raw = next(self.sparse_model.query_embed(query))
@@ -164,7 +176,7 @@ class RepoGuardianRAG:
 
         candidate_docs = [hit.payload["text"] for hit in hybrid_hits]
 
-        # Stage 2: Cross-Encoder Reranking
+        # Stage 2: Cross-Encoder Reranking + Relevance Cutoff
         rerank_scores = list(self.reranker.rerank(query, candidate_docs))
         scored_candidates = sorted(
             zip(hybrid_hits, rerank_scores),
@@ -173,7 +185,11 @@ class RepoGuardianRAG:
         )
 
         results: list[dict[str, Any]] = []
-        for hit, rerank_score in scored_candidates[:top_k]:
+        for hit, rerank_score in scored_candidates:
+            score_val = float(rerank_score)
+            if score_val < min_rerank_score:
+                continue
+
             results.append(
                 {
                     "text": hit.payload["text"],
@@ -181,9 +197,11 @@ class RepoGuardianRAG:
                     "file_path": hit.payload["file_path"],
                     "chunk_type": hit.payload["chunk_type"],
                     "rrf_score": round(hit.score, 4),
-                    "rerank_score": round(float(rerank_score), 4),
+                    "rerank_score": round(score_val, 4),
                 }
             )
+            if len(results) >= top_k:
+                break
 
         return results
 
