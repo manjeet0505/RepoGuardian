@@ -64,7 +64,9 @@ def chunk_python_code(
             },
         )
 
-   
+    return chunks
+
+
 def chunk_incident_logs(
     log_text: str,
     service_name: str,
