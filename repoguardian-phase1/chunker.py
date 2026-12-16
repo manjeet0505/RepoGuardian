@@ -64,4 +64,35 @@ def chunk_python_code(
             },
         )
 
+   
+def chunk_incident_logs(
+    log_text: str,
+    service_name: str,
+    file_path: str,
+    max_lines_per_chunk: int = 25,
+) -> list[dict[str, Any]]:
+    """
+    Splits raw incident logs into timestamp-bounded entries so multi-line stack traces stay intact.
+    """
+    if not log_text.strip():
+        return []
+
+    timestamp_pattern = re.compile(r"(?=^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2})", re.MULTILINE)
+    raw_entries = [entry.strip() for entry in timestamp_pattern.split(log_text.strip()) if entry.strip()]
+
+    chunks: list[dict[str, Any]] = []
+    for entry in raw_entries:
+        entry_lines = entry.splitlines()
+        for i in range(0, len(entry_lines), max_lines_per_chunk):
+            block = "\n".join(entry_lines[i : i + max_lines_per_chunk]).strip()
+            if block:
+                chunks.append(
+                    {
+                        "text": f"# Log File: {file_path}\n{block}",
+                        "service_name": service_name,
+                        "file_path": file_path,
+                        "chunk_type": "log",
+                    }
+                )
+
     return chunks
