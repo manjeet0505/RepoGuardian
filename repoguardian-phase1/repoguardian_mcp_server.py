@@ -6,7 +6,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 # 1. Initialize FastMCP Server
-mcp = FastMCP("RepoGuardian-Diagnostics")
+mcp = MCPServer("RepoGuardian-Diagnostics")
 
 # Sandbox root: agent can only inspect files inside this directory
 REPO_ROOT = Path(__file__).resolve().parent
