@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 # 1. Initialize FastMCP Server
 mcp = FastMCP("RepoGuardian-Diagnostics")
