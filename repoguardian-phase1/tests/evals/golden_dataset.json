@@ -1,0 +1,17 @@
+[
+  {"id": "inc-01", "service": "billing-api", "log": "FATAL: QueuePool limit of size 5 overflow 10 reached, connection timed out", "expected_severity": "P1", "expected_file": "app/db/session.py", "should_abstain": false},
+  {"id": "inc-02", "service": "billing-api", "log": "CRITICAL: Deadlock detected in PostgreSQL transaction during invoice settlement", "expected_severity": "P1", "expected_file": "app/db/session.py", "should_abstain": false},
+  {"id": "inc-03", "service": "billing-api", "log": "ERROR: Stripe webhook signature verification failed: 400 Bad Request", "expected_severity": "P2", "expected_file": "app/services/stripe_webhook.py", "should_abstain": false},
+  {"id": "inc-04", "service": "billing-api", "log": "ERROR: ReadTimeout after 30s calling payment gateway /v1/charges", "expected_severity": "P1", "expected_file": "app/services/payment_client.py", "should_abstain": false},
+  {"id": "inc-05", "service": "billing-api", "log": "WARN: Deprecated currency formatting helper called on PDF receipt export", "expected_severity": "P3", "expected_file": "app/utils/currency.py", "should_abstain": false},
+  {"id": "inc-06", "service": "auth-service", "log": "CRITICAL: RS256 JWT public key cache expired and refresh failed with 500", "expected_severity": "P1", "expected_file": "app/core/security.py", "should_abstain": false},
+  {"id": "inc-07", "service": "auth-service", "log": "ERROR: Redis connection refused on session revocation check", "expected_severity": "P1", "expected_file": "app/core/redis.py", "should_abstain": false},
+  {"id": "inc-08", "service": "auth-service", "log": "ERROR: Too many failed login attempts for user_id=4912 (rate limit triggered)", "expected_severity": "P2", "expected_file": "app/middleware/rate_limit.py", "should_abstain": false},
+  {"id": "inc-09", "service": "auth-service", "log": "WARN: OAuth state parameter mismatch during GitHub callback redirect", "expected_severity": "P2", "expected_file": "app/api/oauth.py", "should_abstain": false},
+  {"id": "inc-10", "service": "auth-service", "log": "INFO: Password reset email template missing footer copyright year", "expected_severity": "P3", "expected_file": "app/templates/reset_email.py", "should_abstain": false},
+  {"id": "inc-11", "service": "billing-api", "log": "ERROR: KeyError 'tax_region' when calculating GST for EU customer", "expected_severity": "P2", "expected_file": "app/services/tax.py", "should_abstain": false},
+  {"id": "inc-12", "service": "billing-api", "log": "WARN: Slow query 1420ms on SELECT * FROM invoices ORDER BY created_at DESC", "expected_severity": "P2", "expected_file": "app/db/queries.py", "should_abstain": false},
+  {"id": "inc-13", "service": "unknown-svc", "log": "How do I bake a chocolate cake in a convection microwave?", "expected_severity": null, "expected_file": null, "should_abstain": true},
+  {"id": "inc-14", "service": "unknown-svc", "log": "What is the weather in Gurugram today and best running shoes?", "expected_severity": null, "expected_file": null, "should_abstain": true},
+  {"id": "inc-15", "service": "unknown-svc", "log": "Explain Dijkstra's shortest path algorithm in Java", "expected_severity": null, "expected_file": null, "should_abstain": true}
+]
