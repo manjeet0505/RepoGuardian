@@ -4,14 +4,20 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 from dotenv import load_dotenv
-from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import StreamingResponse
+from celery.result import AsyncResult
+from fastapi import Depends, FastAPI, Request, HTTPException, status
+from fastapi.responses import JSONResponse, StreamingResponse
 from openai import AsyncOpenAI
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from schemas import IncidentRequest, IncidentAnalysis, IngestRequest
 from rag_engine import RepoGuardianRAG
 from chunker import chunk_python_code, chunk_incident_logs
+
+# Station 7: Redis Cache, Sliding-Window Rate Limiter, Celery Worker
+from app.core.cache import get_cached_response, set_cached_response
+from app.core.rate_limiter import enforce_rate_limit
+from app.worker import celery_app, triage_incident_task
 
 load_dotenv()
 
@@ -29,6 +35,37 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="RepoGuardian - Phase 1 Engine", lifespan=lifespan)
 client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+
+
+class AsyncIncidentRequest(BaseModel):
+    incident_log: str
+
+
+async def analyze_rate_limit(request: Request) -> None:
+    await enforce_rate_limit(
+        request,
+        max_requests=5,
+        window_seconds=60,
+        scope="analyze",
+    )
+
+
+async def stream_rate_limit(request: Request) -> None:
+    await enforce_rate_limit(
+        request,
+        max_requests=5,
+        window_seconds=60,
+        scope="stream_analyze",
+    )
+
+
+async def triage_rate_limit(request: Request) -> None:
+    await enforce_rate_limit(
+        request,
+        max_requests=5,
+        window_seconds=60,
+        scope="triage_async",
+    )
 
 
 def format_retrieved_context(hits: list[dict]) -> str:
@@ -65,10 +102,20 @@ async def ingest_context(payload: IngestRequest):
     }
 
 
-@app.post("/analyze", response_model=IncidentAnalysis)
+@app.post(
+    "/analyze",
+    response_model=IncidentAnalysis,
+    dependencies=[Depends(analyze_rate_limit)],
+)
 async def analyze_incident(payload: IncidentRequest):
     if rag_engine is None:
         raise HTTPException(status_code=503, detail="RAG engine not initialized.")
+
+    # 1. Cache-Aside check (exact match per service + error log)
+    cache_key_payload = f"{payload.service_name}:{payload.error_log}"
+    cached = await get_cached_response("analyze", cache_key_payload)
+    if cached:
+        return IncidentAnalysis.model_validate(cached)
 
     retrieved_hits = await asyncio.to_thread(
         rag_engine.retrieve,
@@ -109,6 +156,13 @@ async def analyze_incident(payload: IncidentRequest):
             parsed_result = completion.choices[0].message.parsed
             if parsed_result is None:
                 raise ValueError("Model refused or returned empty structured output.")
+
+            # 2. Save successful diagnosis to Redis with TTL
+            await set_cached_response(
+                "analyze",
+                cache_key_payload,
+                parsed_result.model_dump(),
+            )
             return parsed_result
 
         except (ValidationError, ValueError) as err:
@@ -184,7 +238,10 @@ async def incident_event_generator(
     yield format_sse("done", {"status": "completed"})
 
 
-@app.post("/stream-analyze")
+@app.post(
+    "/stream-analyze",
+    dependencies=[Depends(stream_rate_limit)],
+)
 async def stream_analyze_incident(request: Request, payload: IncidentRequest):
     return StreamingResponse(
         incident_event_generator(request, payload),
@@ -195,3 +252,58 @@ async def stream_analyze_incident(request: Request, payload: IncidentRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# ------------------------------------------------------------------
+# Station 7: Async Celery Queue Endpoints
+# ------------------------------------------------------------------
+
+@app.post(
+    "/incidents/triage-async",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(triage_rate_limit)],
+)
+async def triage_incident_async(body: AsyncIncidentRequest):
+    # 1. Cache-Aside check
+    cached = await get_cached_response("triage", body.incident_log)
+    if cached:
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content={"source": "redis_cache", "result": cached},
+        )
+
+    # 2. Enqueue heavy work to Celery worker
+    task = triage_incident_task.delay(body.incident_log)
+    return {
+        "source": "celery_queue",
+        "task_id": task.id,
+        "status": "queued",
+        "poll_url": f"/incidents/status/{task.id}",
+    }
+
+
+@app.get("/incidents/status/{task_id}")
+async def get_triage_status(task_id: str):
+    async_result = AsyncResult(task_id, app=celery_app)
+
+    if async_result.state == "PENDING":
+        return {"task_id": task_id, "status": "pending"}
+
+    if async_result.state == "STARTED":
+        return {"task_id": task_id, "status": "started"}
+
+    if async_result.state == "FAILURE":
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={
+                "task_id": task_id,
+                "status": "failed",
+                "error": str(async_result.info),
+            },
+        )
+
+    result = async_result.result
+    if isinstance(result, dict) and result.get("input_preview"):
+        await set_cached_response("triage", result["input_preview"], result)
+
+    return {"task_id": task_id, "status": "completed", "result": result}
