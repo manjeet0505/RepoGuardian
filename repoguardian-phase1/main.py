@@ -274,7 +274,7 @@ async def triage_incident_async(body: AsyncIncidentRequest):
         )
 
     # 2. Enqueue heavy work to Celery worker
-    task = triage_incident_task.delay(body.incident_log)
+    task = triage_incident_task.delay(body.incident_log, body.service_name)
     return {
         "source": "celery_queue",
         "task_id": task.id,
