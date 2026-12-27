@@ -39,6 +39,7 @@ client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 class AsyncIncidentRequest(BaseModel):
     incident_log: str
+    service_name: str = "default"
 
 
 async def analyze_rate_limit(request: Request) -> None:
